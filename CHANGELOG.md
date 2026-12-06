@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-06
+
+Star Map (Constellation) workbench redesign for an immersive, canvas-first workflow.
+
+### Added
+
+- **Voice (`voice`) node** in Star Map with `audio` output port wired into `preview` and `src/index.js` execution.
+- **Attached generator drawer** positioned directly beneath the selected node, with style preset chips, upstream reference chips, single-node rerun (`单跑`), and `Run to here`.
+- **Output `+` port downstream spawning** menu (`引用该节点继续生成`), double-click quick-add menu, right-click context menus, multi-select `Ctrl+G` grouping, `Alt+Shift+F` topological auto-layout, and `星图 Agent` (`graph/agent`) workflow planning.
+- **Pinnable 52px mini-rail drawers** for node outline search & fly-to focus, local library insertion, style presets wall, and blueprints.
+
+### Changed
+
+- Star Map route hides the tall studio header (`is-canvas-mode`) in favor of a compact multi-graph tab bar and dot-grid dual-theme canvas.
+
 ## [0.6.0] - 2026-11-11
 
 Every workbench can keep several providers, not just images.
