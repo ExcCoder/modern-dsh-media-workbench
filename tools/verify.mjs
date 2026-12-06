@@ -18,6 +18,7 @@ import { writingPrompts, cleanOutput } from '../src/writing.js'
 import { generateVideo } from '../src/video.js'
 import { generateVoice } from '../src/voice.js'
 import { assertRemoteUrl, editModeOf, extensionOf, imageSize } from '../src/util.js'
+import { computeAutoLayout } from '../web/views/constellation-model.js'
 
 async function withTemp(fn) {
   const root = await mkdtemp(join(tmpdir(), 'modern-media-verify-'))
@@ -539,4 +540,33 @@ test('视频下载遇到 401 时会带 Bearer 重试', async () => {
     globalThis.fetch = realFetch
   }
 })
+
+test('voice 节点与分组/视口元数据归一化，且自动排版保持拓扑序', () => {
+  const raw = {
+    name: '配音星图',
+    viewport: { x: 100, y: 50, k: 0.9 },
+    groups: [{ id: 'grp_1', title: '开场组', x: 50, y: 50, w: 700, h: 300 }],
+    nodes: [
+      { id: 'p1', type: 'prompt', title: '台词', groupId: 'grp_1', x: 600, y: 300, config: { text: '你好' } },
+      { id: 'v1', type: 'voice', title: '配音', groupId: 'grp_1', x: 100, y: 100, config: { voice: 'alloy' } },
+      { id: 'pr1', type: 'preview', x: 200, y: 400, config: {} },
+    ],
+    edges: [
+      { from: { node: 'p1', port: 'text' }, to: { node: 'v1', port: 'text' } },
+      { from: { node: 'v1', port: 'audio' }, to: { node: 'pr1', port: 'media' } },
+    ],
+  }
+  const graph = normalizeGraph(raw)
+  assert.equal(graph.nodes.length, 3)
+  assert.equal(graph.edges.length, 2)
+  assert.equal(graph.groups.length, 1)
+  assert.equal(graph.nodes[0].title, '台词')
+  assert.equal(graph.nodes[0].groupId, 'grp_1')
+  assert.equal(graph.viewport.k, 0.9)
+
+  const layout = computeAutoLayout(graph)
+  assert.ok(layout.p1.x < layout.v1.x)
+  assert.ok(layout.v1.x < layout.pr1.x)
+})
+
 

@@ -100,6 +100,7 @@ function paintRoute() {
     btn.classList.toggle('is-on', btn.dataset.route === name)
     btn.setAttribute('aria-current', btn.dataset.route === name ? 'page' : 'false')
   }
+  document.querySelector('.app-shell')?.classList.toggle('is-canvas-mode', name === 'constellation')
   $('#top-eyebrow').textContent = 'MODERN MEDIA STUDIO'
   $('#top-title').textContent = t('摩登-媒体工作室', 'Modern-MediaStudio')
   $('#top-desc').textContent = t(conf.desc[0], conf.desc[1])

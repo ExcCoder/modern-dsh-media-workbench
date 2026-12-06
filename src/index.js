@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { createNode, dependencyClosure, normalizeGraph, RATIOS, templateGraph, topoWaves } from './graph.js'
 import { apply as applyTools } from './tools.js'
 import { editImage, generateImage } from './image.js'
-import { modelInfo, streamText } from './llm.js'
+import { extractJson, modelInfo, streamText } from './llm.js'
 import { streamChat } from './chat.js'
 import { listModels } from './models.js'
 import { imageReady, IMAGE_PRESETS, PROVIDER_KINDS, publicSettings, Settings, VIDEO_PRESETS, videoReady, VOICE_PRESETS, voiceReady, WRITING_PRESETS, writingReady } from './settings.js'
@@ -409,6 +409,8 @@ export function apply(ctx) {
           return old ? { ...node, status: old.status, output: old.output, error: old.error } : node
         })
         existing.edges = normalized.edges
+        existing.groups = normalized.groups ?? []
+        if (normalized.viewport) existing.viewport = normalized.viewport
         existing.updatedAt = new Date().toISOString()
         return existing
       }
@@ -418,7 +420,7 @@ export function apply(ctx) {
     })
   }
 
-  async function runGraph(graphId, targetIds) {
+  async function runGraph(graphId, targetIds, { onlyTargets = false } = {}) {
     const state = await store.read()
     const graph = state.graphs.find(item => item.id === graphId)
     if (!graph) throw fail('星图不存在', 404)
@@ -428,7 +430,7 @@ export function apply(ctx) {
       ? targetIds.filter(id => graph.nodes.some(node => node.id === id))
       : graph.nodes.filter(node => !graph.edges.some(edge => edge.from.node === node.id)).map(node => node.id)
     if (!targets.length) throw fail('没有可运行的目标节点', 400)
-    const subset = dependencyClosure(graph, targets)
+    const subset = onlyTargets ? new Set(targets) : dependencyClosure(graph, targets)
     const { waves, ok } = topoWaves(graph, subset)
     if (!ok) throw fail('星图里有环路，先修好再运行', 400)
     const controller = new AbortController()
@@ -556,16 +558,20 @@ export function apply(ctx) {
       return { kind: 'text', text: cleanOutput(text, 'graph'), model }
     }
     if (node.type === 'image') {
-      if (!imageReady(appSettings)) throw new Error('未配置生图服务')
       const prompt = [upstreamText(graph, node.id, 'prompt'), config.prompt].filter(Boolean).join('\n')
+      if (!prompt.trim() && config.assetFile) {
+        return { kind: 'image', file: String(config.assetFile) }
+      }
+      if (!imageReady(appSettings)) throw new Error('未配置生图服务')
       if (!prompt.trim()) throw new Error('没有提示词')
       const ratio = RATIOS[config.ratio] ?? RATIOS['16:9']
       const reference = upstreamMedia(graph, node.id, 'reference')
+      const refFile = reference?.kind === 'image' ? reference.file : (config.assetFile || undefined)
       const result = await generateImage(appSettings, {
         prompt,
         style: config.style,
         size: ratio.size,
-        reference: reference?.kind === 'image' ? reference.file : undefined,
+        reference: refFile,
       }, { signal: controller.signal, filesDir: store.filesDir })
       const name = `node_${node.id}_${Date.now().toString(36)}${result.ext}`
       await saveOutput(name, result.buffer)
@@ -573,9 +579,13 @@ export function apply(ctx) {
     }
     if (node.type === 'video') {
       const prompt = [upstreamText(graph, node.id, 'prompt'), config.prompt].filter(Boolean).join('\n').trim()
+      if (!prompt && config.assetFile) {
+        return { kind: 'video', file: String(config.assetFile) }
+      }
       if (!prompt) throw new Error('没有画面描述')
       const first = upstreamMedia(graph, node.id, 'first')
-      const mode = config.mode === 'storyboard' ? 'storyboard' : first?.kind === 'image' ? 'image' : 'text'
+      const firstFile = first?.kind === 'image' ? first.file : (config.assetFile || '')
+      const mode = config.mode === 'storyboard' ? 'storyboard' : firstFile ? 'image' : 'text'
       const ratio = RATIOS[config.ratio] ? config.ratio : '16:9'
       const record = {
         id: newId('gv'),
@@ -583,7 +593,7 @@ export function apply(ctx) {
         mode,
         aspect: ratio,
         duration: clampInt(config.duration, 2, 20, 5),
-        reference: first?.kind === 'image' ? first.file : '',
+        reference: firstFile,
       }
       if (mode === 'storyboard') {
         if (!imageReady(appSettings)) throw new Error('分镜模式需要生图服务')
@@ -601,6 +611,17 @@ export function apply(ctx) {
       const name = `node_${node.id}_${Date.now().toString(36)}${result.ext || videoExtensionOf(result.buffer)}`
       await saveOutput(name, result.buffer)
       return { kind: 'video', file: name }
+    }
+    if (node.type === 'voice') {
+      if (!voiceReady(appSettings)) throw new Error('未配置语音服务')
+      const text = [upstreamText(graph, node.id, 'text'), config.text].filter(Boolean).join('\n').trim()
+      if (!text) throw new Error('没有配音文本')
+      const format = String(config.format || appSettings.voice?.format || 'mp3').toLowerCase()
+      const voice = String(config.voice || appSettings.voice?.voice || 'alloy')
+      const result = await generateVoice(appSettings, { text, voice, format }, { signal: controller.signal })
+      const name = `node_${node.id}_${Date.now().toString(36)}${result.ext}`
+      await saveOutput(name, result.buffer)
+      return { kind: 'audio', file: name, voice, format }
     }
     throw new Error(`不支持的节点类型：${node.type}`)
   }
@@ -962,8 +983,66 @@ export function apply(ctx) {
       return json(res, 400, { error: '未知操作' })
     }
     if (api === 'graph/run') {
-      const result = await runGraph(String(body.id ?? ''), body.targetIds)
+      const result = await runGraph(String(body.id ?? ''), body.targetIds, { onlyTargets: Boolean(body.onlyTargets) })
       return json(res, 200, result)
+    }
+    if (api === 'graph/agent') {
+      const promptText = String(body.prompt ?? '').trim()
+      if (!promptText) return json(res, 400, { error: '请输入创作诉求' })
+      const existing = body.graph && typeof body.graph === 'object' ? body.graph : null
+      const system = [
+        '你是「摩登-媒体工作室」的星图 DAG 编排助手。根据用户诉求输出一个合法的星图 JSON 对象，不要输出任何额外说明。',
+        '可用节点类型与端口：',
+        '- prompt: outputs=[text], config={text}',
+        '- write: inputs=[context(text)], outputs=[text], config={instruction, tone, length(short|medium|long)}',
+        '- image: inputs=[prompt(text), reference(image)], outputs=[image], config={style(电影感|赛博朋克|水墨|胶片|3D|极简|插画|浮世绘|概念艺术), ratio(1:1|16:9|9:16|4:3), prompt}',
+        '- video: inputs=[prompt(text), first(image)], outputs=[video], config={duration(5|8|10), ratio(16:9|9:16), mode(auto|storyboard|text), prompt}',
+        '- voice: inputs=[text(text)], outputs=[audio], config={voice(alloy), format(mp3), text}',
+        '- preview: inputs=[media(media)], outputs=[], config={}',
+        '返回格式：{"name":"短标题","nodes":[{"id":"n_1","type":"prompt","title":"主题","x":80,"y":120,"config":{...}}],"edges":[{"from":{"node":"n_1","port":"text"},"to":{"node":"n_2","port":"context"}}]}',
+      ].join('\n')
+      const user = existing?.nodes?.length
+        ? `当前画布已有节点摘要：${JSON.stringify(existing.nodes.slice(0, 12).map(n => ({ id: n.id, type: n.type, title: n.title || n.type, x: n.x, y: n.y })))}\n用户诉求：${promptText}`
+        : `用户诉求：${promptText}`
+      let parsed = null
+      let note = ''
+      try {
+        const { text } = await streamText(ctx, { system, user, maxTokens: 1600 })
+        parsed = extractJson(text)
+      } catch (err) {
+        note = err.message
+      }
+      if (!parsed || !Array.isArray(parsed.nodes) || !parsed.nodes.length) {
+        const wantsVideo = /视频|短片|分镜|镜头|电影/.test(promptText)
+        const wantsVoice = /配音|旁白|语音|朗读/.test(promptText)
+        const nodes = [
+          { id: 'ag_p1', type: 'prompt', title: '创意起点', x: 80, y: 120, config: { text: promptText } },
+          { id: 'ag_w1', type: 'write', title: '脚本扩写', x: 420, y: 120, config: { instruction: '结合提示词扩写分镜画面描述与镜头语言', tone: '自然叙述', length: 'short' } },
+          { id: 'ag_i1', type: 'image', title: '关键帧画面', x: 760, y: 120, config: { style: '电影感', ratio: '16:9', prompt: '' } },
+        ]
+        const edges = [
+          { from: { node: 'ag_p1', port: 'text' }, to: { node: 'ag_w1', port: 'context' } },
+          { from: { node: 'ag_w1', port: 'text' }, to: { node: 'ag_i1', port: 'prompt' } },
+        ]
+        if (wantsVideo) {
+          nodes.push({ id: 'ag_v1', type: 'video', title: '动态成片', x: 1120, y: 120, config: { duration: 5, ratio: '16:9', mode: 'auto', prompt: '' } })
+          edges.push({ from: { node: 'ag_i1', port: 'image' }, to: { node: 'ag_v1', port: 'first' } })
+          edges.push({ from: { node: 'ag_w1', port: 'text' }, to: { node: 'ag_v1', port: 'prompt' } })
+        }
+        if (wantsVoice) {
+          nodes.push({ id: 'ag_vo1', type: 'voice', title: '旁白配音', x: 760, y: 380, config: { voice: 'alloy', format: 'mp3', text: '' } })
+          edges.push({ from: { node: 'ag_w1', port: 'text' }, to: { node: 'ag_vo1', port: 'text' } })
+        }
+        const last = nodes[nodes.length - 1]
+        nodes.push({ id: 'ag_pr1', type: 'preview', title: '成片预览', x: (wantsVideo ? 1480 : 1120), y: 120, config: {} })
+        edges.push({ from: { node: wantsVideo ? 'ag_v1' : 'ag_i1', port: wantsVideo ? 'video' : 'image' }, to: { node: 'ag_pr1', port: 'media' } })
+        if (wantsVoice && last.type === 'voice') {
+          edges.push({ from: { node: 'ag_vo1', port: 'audio' }, to: { node: 'ag_pr1', port: 'media' } })
+        }
+        parsed = { name: promptText.slice(0, 18), nodes, edges }
+      }
+      const normalized = normalizeGraph(parsed, { name: parsed.name || 'AI 星图' })
+      return json(res, 200, { graph: normalized, fallbackNote: note })
     }
     if (api === 'graph/stop') {
       graphJobs.get(String(body.id ?? ''))?.abort()

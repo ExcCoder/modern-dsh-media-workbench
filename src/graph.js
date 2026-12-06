@@ -38,6 +38,14 @@ export const NODE_TYPES = {
     outputs: [{ id: 'video', type: 'video' }],
     defaults: { duration: 5, ratio: '16:9', mode: 'auto', prompt: '' },
   },
+  voice: {
+    label: '语音配音',
+    icon: 'mic',
+    color: '#c26a8b',
+    inputs: [{ id: 'text', type: 'text', multi: true }],
+    outputs: [{ id: 'audio', type: 'audio' }],
+    defaults: { voice: 'alloy', format: 'mp3', text: '' },
+  },
   preview: {
     label: '作品预览',
     icon: 'eye',
@@ -56,7 +64,7 @@ export const NODE_TYPES = {
   },
 }
 
-export const PORT_LABEL = { text: '文本', image: '图像', video: '视频', media: '作品' }
+export const PORT_LABEL = { text: '文本', image: '图像', video: '视频', audio: '音频', media: '作品' }
 
 export const STYLES = {
   电影感: 'cinematic lighting, film still, shallow depth of field, muted color grade, highly detailed',
@@ -220,6 +228,8 @@ export function normalizeGraph(input, { name } = {}) {
     graph.nodes.push({
       id,
       type: raw.type,
+      title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 40) : '',
+      groupId: typeof raw.groupId === 'string' ? raw.groupId.slice(0, 64) : '',
       x: Number.isFinite(Number(raw.x)) ? Math.max(-4000, Math.min(8000, Math.round(Number(raw.x)))) : 80,
       y: Number.isFinite(Number(raw.y)) ? Math.max(-4000, Math.min(8000, Math.round(Number(raw.y)))) : 80,
       config: typeof raw.config === 'object' && raw.config ? { ...def.defaults, ...raw.config } : { ...def.defaults },
@@ -242,6 +252,27 @@ export function normalizeGraph(input, { name } = {}) {
     if (edgeKeys.has(key)) continue
     edgeKeys.add(key)
     graph.edges.push({ id: edgeId(), from: { node: from.node, port: from.port }, to: { node: to.node, port: to.port } })
+  }
+  if (Array.isArray(input.groups)) {
+    graph.groups = input.groups.slice(0, 20).filter(g => g && typeof g === 'object').map((g, i) => ({
+      id: typeof g.id === 'string' && g.id ? g.id.slice(0, 64) : `grp_${i}`,
+      title: typeof g.title === 'string' && g.title.trim() ? g.title.trim().slice(0, 40) : '节点分组',
+      x: Number.isFinite(Number(g.x)) ? Math.round(Number(g.x)) : 40,
+      y: Number.isFinite(Number(g.y)) ? Math.round(Number(g.y)) : 40,
+      w: Number.isFinite(Number(g.w)) ? Math.max(240, Math.round(Number(g.w))) : 420,
+      h: Number.isFinite(Number(g.h)) ? Math.max(180, Math.round(Number(g.h))) : 280,
+      collapsed: Boolean(g.collapsed),
+    }))
+  } else {
+    graph.groups = []
+  }
+  if (input.viewport && typeof input.viewport === 'object') {
+    const k = Number(input.viewport.k)
+    graph.viewport = {
+      x: Number.isFinite(Number(input.viewport.x)) ? Math.round(Number(input.viewport.x)) : 60,
+      y: Number.isFinite(Number(input.viewport.y)) ? Math.round(Number(input.viewport.y)) : 40,
+      k: Number.isFinite(k) ? Math.max(0.25, Math.min(2.5, k)) : 1,
+    }
   }
   graph.name = typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 40) : graph.name
   return graph
