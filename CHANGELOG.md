@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-17
+
+DSH 0.3.0 compatibility.
+
+### Fixed
+
+- DSH 0.2.2-rc.2 removed `connection.requestRejection`. The plugin treated its absence as a 403, so the studio iframe and every API call were rejected even though the plugin loaded. Route authentication is now left to WebServer's default `auth: 'required'` on DSH 0.3.x, while DSH 0.2.x keeps the old check.
+- `engines.dsh` now accepts `0.3.0-rc.3` and later 0.3.x releases: `>=0.2.1-rc.5 <0.3.0 || >=0.3.0-rc.3 <0.4.0`.
+- The reported `VERSION` constant was stuck at `0.3.5`; it now matches the package version.
+
 ## [0.7.0] - 2026-12-06
 
 Star Map (Constellation) workbench redesign for an immersive, canvas-first workflow.

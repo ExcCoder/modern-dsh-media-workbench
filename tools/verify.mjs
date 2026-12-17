@@ -19,6 +19,7 @@ import { generateVideo } from '../src/video.js'
 import { generateVoice } from '../src/voice.js'
 import { assertRemoteUrl, editModeOf, extensionOf, imageSize } from '../src/util.js'
 import { computeAutoLayout } from '../web/views/constellation-model.js'
+import { routeRejection } from '../src/index.js'
 
 async function withTemp(fn) {
   const root = await mkdtemp(join(tmpdir(), 'modern-media-verify-'))
@@ -439,6 +440,23 @@ test('节点类型与端口契约完整', () => {
     assert.equal(node.type, type)
     assert.ok(node.id.startsWith('n_'))
   }
+})
+
+test('DSH 0.3 的路由认证交给 WebServer，不再调用已移除的 requestRejection', () => {
+  const ctx = { get: name => (name === 'connection' ? {} : undefined) }
+  assert.equal(routeRejection(ctx, { headers: {} }), 0)
+  assert.equal(routeRejection({ get: () => undefined }, { headers: {} }), 0)
+})
+
+test('旧版 DSH 仍沿用 connection.requestRejection', () => {
+  let seen
+  const ctx = {
+    get: name => (name === 'connection' ? {
+      requestRejection(request) { seen = request; return 401 },
+    } : undefined),
+  }
+  assert.equal(routeRejection(ctx, { headers: { host: 'example.test' } }), 401)
+  assert.deepEqual(seen, { headers: { host: 'example.test' } })
 })
 
 test('语音服务按 OpenAI Audio Speech 形状请求', async () => {  const settings = {

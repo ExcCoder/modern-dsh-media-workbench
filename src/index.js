@@ -21,7 +21,7 @@ import { cleanOutput, writingPrompts } from './writing.js'
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const WEB_DIR = join(ROOT, '..', 'web')
 const BASE = '/media-workbench-modern'
-const VERSION = '0.3.5'
+const VERSION = '0.7.1'
 
 const STATIC = new Map([
   ['', 'index.html'],
@@ -46,8 +46,13 @@ function sameOrigin(req) {
 
 function rejection(ctx, req) {
   const connection = ctx.get('connection')
-  if (typeof connection?.requestRejection !== 'function') return 403
-  return connection.requestRejection({ headers: req.headers })
+  if (typeof connection?.requestRejection === 'function') {
+    // DSH 0.2.x：路由还没做认证，由插件自己判断。
+    return connection.requestRejection({ headers: req.headers })
+  }
+  // DSH 0.2.2-rc.2 起，requestRejection 被移除；WebServer 在进入 handler 前
+  // 已经按 auth: 'required' 做完认证并把 Peer 传给 handler，这里不再重复拦截。
+  return 0
 }
 
 export const name = '@exccoder/dsh-media-workbench'
@@ -1124,4 +1129,4 @@ export function apply(ctx) {
   applyTools(ctx, { store, settings, saveImageBuffer, createVideo, runGraph, saveDocument, templateGraph, BASE, ready })
 }
 
-export { BASE }
+export { BASE, rejection as routeRejection }

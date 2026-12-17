@@ -24,7 +24,7 @@ GitHub：[ExcCoder/modern-dsh-media-workbench](https://github.com/ExcCoder/moder
 
 ## 安装
 
-要求 DSH `0.2.x`（插件在 `0.2.2-rc.1` 上验证）。
+要求 DSH `0.2.x` 或 `0.3.x`（插件在 `0.3.0-rc.3` 上验证）。
 
 **方式一：插件管理。** 在 DSH 里打开「插件 → 添加插件」，选择本目录（或打包后的 tgz）。
 
@@ -112,7 +112,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-media-workbench
   - `settings.json`：接口地址、模型、密钥，权限 `600`
   - `files/`：生成的图片、视频和上传的参考图
 - 密钥只存在本机，返回浏览器时只给「有没有密钥」和尾四位。
-- 所有写接口校验同源与 DSH 登录凭据；静态文件只服务 `web/` 白名单；文件下载只接受 `files/` 下的安全文件名。
+- 所有路由由 DSH WebServer 做登录认证（DSH 0.3.x 默认 `auth: 'required'`），写接口另外校验同源；静态文件只服务 `web/` 白名单，文件下载只接受 `files/` 下的安全文件名。
 - 下载远端图片/视频前会拒绝本机、内网和云元数据地址，避免 SSRF。
 - 模型输出、导入的星图都按固定字段和数量上限收敛；星图导入会丢弃悬空、重复、类型不符和成环的连线。
 

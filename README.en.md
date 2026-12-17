@@ -14,7 +14,7 @@ Writing uses DSH's currently selected model. Image, video and voice providers ar
 
 ## Install
 
-Requires DSH `0.2.x` (verified on `0.2.2-rc.1`).
+Requires DSH `0.2.x` or `0.3.x` (verified on `0.3.0-rc.3`).
 
 ```bash
 # after the package is published
@@ -78,7 +78,7 @@ No extra key. Writing uses the model selected in DSH. The plugin does not store 
   - `settings.json` — provider endpoints, model names and keys, mode `600`
   - `files/` — generated media and uploaded references
 - Provider keys never reach the browser; the UI only receives `hasKey` and the last four characters.
-- Write routes validate the DSH connection service and same-origin headers. Static files are whitelisted. Generated files use a strict name pattern.
+- Routes are authenticated by DSH WebServer (DSH 0.3.x defaults to `auth: 'required'`), and write routes additionally validate same-origin headers. Static files are whitelisted. Generated files use a strict name pattern.
 - Remote image/video URLs are checked before download; loopback, private, link-local and metadata addresses are rejected.
 - Imported Star Maps are normalized: unknown nodes, dangling/duplicate/type-incompatible/cyclic edges are dropped.
 
